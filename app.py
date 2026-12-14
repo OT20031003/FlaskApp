@@ -327,6 +327,8 @@ def build_actual_future_data(stock, prediction_labels: list[str]) -> list[Option
         return []
 
     history_end = (datetime.now().date() + timedelta(days=1)).isoformat()
+    if prediction_labels[0] >= history_end:
+        return [None] * len(prediction_labels)
     actual_df = stock.history(start=prediction_labels[0], end=history_end)
     if actual_df.empty or "Close" not in actual_df:
         return [None] * len(prediction_labels)

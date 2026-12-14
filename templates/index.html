@@ -64,6 +64,20 @@
         <div class="chart-container mt-1">
             <canvas id="stockChart"></canvas>
         </div>
+
+        <div id="forecastResults" class="table-responsive" hidden>
+            <table class="table table-sm table-striped caption-top">
+                <caption>日別の予測終値</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">予測日</th>
+                        <th scope="col" class="text-end">リターンLSTM</th>
+                        <th scope="col" class="text-end">Ridge</th>
+                    </tr>
+                </thead>
+                <tbody id="forecastRows"></tbody>
+            </table>
+        </div>
     </div>
 
     <div class="col-md-4">
@@ -229,8 +243,18 @@
         return Array.isArray(data.ohlc_data) ? data.ohlc_data : [];
     }
 
-    function getCandlestickLabels(data) {
-        return getOhlcData(data).map(candle => candle.x);
+    function forecastLine(label, data, color, borderDash = []) {
+        return {
+            type: 'line',
+            label,
+            data,
+            yAxisID: 'y',
+            borderColor: color,
+            backgroundColor: color,
+            borderWidth: 2,
+            borderDash,
+            pointRadius: 2
+        };
     }
 
     function buildCandlestickRanges(data) {
@@ -398,7 +422,7 @@
     const myChart = new Chart(ctx, {
         type: 'bar',
         data: { 
-            labels: getCandlestickLabels(chartData),
+            labels: chartData.labels,
             datasets: [
                 {
                     type: 'bar',
@@ -421,7 +445,9 @@
                     barPercentage: 0.75,
                     categoryPercentage: 0.9,
                     yAxisID: 'volume'
-                }
+                },
+                forecastLine('リターンLSTM予測', chartData.prediction_data_lstm, '#d6336c'),
+                forecastLine('Ridge予測', chartData.prediction_data_ridge, '#cc6b00', [5, 3])
             ]
         },
         options: {
@@ -462,7 +488,10 @@
             },
             plugins: {
                 legend: {
-                    display: false
+                    display: false,
+                    labels: {
+                        filter: (item, data) => data.datasets[item.datasetIndex].type === 'line'
+                    }
                 },
                 tooltip: {
                     callbacks: {
@@ -494,7 +523,7 @@
     updateMovingAverageLegend(chartData);
 
     function formatPredictionPrice(value) {
-        return value === 'N/A' ? 'N/A' : `$${value}`;
+        return Number.isFinite(value) ? `$${value.toFixed(2)}` : 'N/A';
     }
 
     function formatPercent(value) {
@@ -609,14 +638,33 @@
         return payload;
     }
 
+    function updateForecastTable(data) {
+        const rows = document.getElementById('forecastRows');
+        rows.replaceChildren();
+        for (let i = data.ohlc_data.length; i < data.labels.length; i++) {
+            const row = rows.insertRow();
+            row.insertCell().textContent = data.labels[i];
+            for (const value of [data.prediction_data_lstm[i], data.prediction_data_ridge[i]]) {
+                const cell = row.insertCell();
+                cell.className = 'text-end';
+                cell.textContent = formatPredictionPrice(value);
+            }
+        }
+        document.getElementById('forecastResults').hidden = rows.rows.length === 0;
+    }
+
     function updatePredictionView(nextChartData, lstmPrice, ridgePrice) {
         chartData = nextChartData;
-        myChart.data.labels = getCandlestickLabels(chartData);
+        myChart.data.labels = chartData.labels;
         myChart.data.datasets[0].data = buildCandlestickRanges(chartData);
         myChart.data.datasets[0].ohlcData = getOhlcData(chartData);
         myChart.data.datasets[0].movingAverageSeries = buildMovingAverageSeries(chartData);
         myChart.data.datasets[1].data = buildVolumeData(chartData);
         myChart.data.datasets[1].backgroundColor = buildVolumeColors(chartData);
+        myChart.data.datasets[2].data = chartData.prediction_data_lstm;
+        myChart.data.datasets[3].data = chartData.prediction_data_ridge;
+        myChart.options.plugins.legend.display = true;
+        updateForecastTable(chartData);
         updateMovingAverageLegend(chartData);
         myChart.update();
 
